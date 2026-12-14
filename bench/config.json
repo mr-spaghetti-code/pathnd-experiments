@@ -1,0 +1,241 @@
+{
+  "slides_dir": "/path/to/pathnd/neurostage/data/slides",
+  "manifests": [
+    "/path/to/pathnd/neurostage/sealed/pilot_manifest.csv",
+    "/path/to/pathnd/neurostage/sealed/main_manifest.csv"
+  ],
+  "nonpersonal_csv": "/path/to/pathnd/neurostage/manifests/slides_nonpersonal.csv",
+  "donors_csv": "/path/to/pathnd/neurostage/sealed/donors.csv",
+  "stains": [
+    "AT",
+    "I6"
+  ],
+  "tile_px": 224,
+  "tile_level": 0,
+  "mpp": 0.5016,
+  "tiles_per_slide": 256,
+  "seed": 0,
+  "tile_grid": "non-overlapping grid x in arange(0, W - tile_px, tile_px), y likewise; a tile is tissue if its centre pixel falls on the mask",
+  "sampling": "rng = numpy.random.default_rng(seed + int(md5(blind_id)[:8],16)); choose min(tiles_per_slide, n_tissue) candidates without replacement; coords sorted by sample order",
+  "tissue_mask": {
+    "level": "lowest pyramid level (slide.level_count - 1)",
+    "gray": "PIL convert('L') then GaussianBlur(radius=4)",
+    "bg": "99th percentile of blurred gray",
+    "rule": "(g < bg - 8) & (g > 60)",
+    "source": "identical to neurostage/embed_slides.py tissue_tiles (the Otsu value computed there is unused)"
+  },
+  "cv_folds": "cv_fold from slides_nonpersonal.csv joined on 'slide' (verified donor-consistent, 100% match). Fallback if any missing or inconsistent across full manifests: int(md5(donor).hexdigest(),16) % 5 for ALL rows",
+  "n_folds": 5,
+  "layers": {
+    "source": "public S3 <slide dir>/analysis_masks/*_analysis.annotations (HALO XML polygons, level-0 px); .tif masks never downloaded",
+    "classes": [
+      "Layer1",
+      "Layer2",
+      "Layer3",
+      "Layer4",
+      "Layer5-6"
+    ],
+    "raster_downsample": 16,
+    "purity_threshold": 0.5,
+    "unlabeled_value": -1,
+    "alignment_gate": {
+      "min_annot_on_tissue": 0.96,
+      "max_L56_near_glass": 0.05,
+      "min_L1_over_L56_ratio": 3.0,
+      "near_glass_um": 200,
+      "note": "annot_on_tissue = fraction of rasterised annotation pixels on the tissue mask; *_near_glass = fraction of the layer within 200 um of non-tissue. Chosen by visual inspection of overlays: slides <0.96 were mostly visibly misaligned."
+    },
+    "sub_classes": {
+      "HIP-MEC": [
+        "CA1",
+        "CA2",
+        "CA3",
+        "CA4",
+        "DG",
+        "EC",
+        "SB",
+        "TEC"
+      ],
+      "V1-V2": [
+        "Higher-Order-Visual",
+        "Primary-Visual"
+      ],
+      "note": "HIP L/R polygons merged; names with spaces normalised to hyphens"
+    },
+    "coverage": "DLPFC and MTG have Layer1..Layer5-6; HIP-MEC subfields; V1-V2 areas only (no layers)"
+  },
+  "embed": {
+    "autocast": "fp16",
+    "feats_dtype": "float16",
+    "norm_default": "ImageNet mean/std unless encoder says otherwise",
+    "resize": "if encoder INPUT_PX != tile_px, PIL bicubic resize of the 224x224 level-0 tile (field of view fixed at ~112 um)",
+    "default_batch": 128,
+    "reader_threads": 8,
+    "rgb": "openslide read_region RGBA -> convert('RGB')",
+    "output": "emb/<name>/<blind_id>.npz: feats float16 (N,D), coords int64 (N,2), encoder, hf_id",
+    "gpu_lock": "callers wrap: flock /tmp/bench_gpu.lock <cmd>; embed.py itself takes no lock",
+    "reference_encoder": "encoders/resnet50_imagenet.py (timm/resnet50.a1_in1k, apache-2.0), template + smoke test"
+  },
+  "tasks": {
+    "region": "4-way region_short (DLPFC, HIP-MEC, MTG, V1-V2), slide-level, grouped CV by cv_fold",
+    "stain": "AT vs I6, slide-level",
+    "layer": "tile-level cortical layer (Layer1, Layer2, Layer3, Layer4, Layer5-6) from HALO polygons",
+    "braak": "donor label path_braak_neurofibrillary_tangle_stage, slide/donor-level",
+    "adnc": "donor label nia_aa_adnc_score",
+    "cerad": "donor label path_cerad",
+    "thal": "donor label path_thal"
+  },
+  "python_env": {
+    "venv": ".venv (uv, Python 3.11)",
+    "torch": "2.15.0+cu132",
+    "torchvision": "0.29.2+cu132"
+  },
+  "encoders": {
+    "phikon_v2": {
+      "hf_id": "owkin/phikon-v2",
+      "gated": false,
+      "license": "other: Owkin non-commercial licence (LICENSE.pdf in repo)",
+      "arch": "ViT-L/16 DINOv2 (transformers Dinov2Model), 24 layers, hidden 1024",
+      "input_px": 224,
+      "normalisation": "ImageNet mean/std after /255 (repo BitImageProcessor; resize/crop are identity for 224 tiles)",
+      "embedding": "last_hidden_state[:,0,:] = CLS token after final layernorm, 1024-d (per model card)",
+      "load": "AutoModel.from_pretrained(hf_id, attn_implementation='sdpa'), fp32 weights under fp16 autocast",
+      "batch": 256,
+      "smoke_test": "64 tiles: fp16-autocast vs fp32 official AutoImageProcessor path cos min 0.99999; ~775 tiles/s GPU, 2.9 GiB peak at batch 256",
+      "full_run": "2026-12-05: 236 slides, 60416 tiles, 0 failures; 711.7 tiles/s end-to-end (~737 GPU-only), peak 2.82 GiB at batch 256"
+    },
+    "dinov2_s": {
+      "hf_id": "facebook/dinov2-small",
+      "revision": "main",
+      "license": "apache-2.0",
+      "gated": false,
+      "loader": "transformers.AutoModel.from_pretrained (Dinov2Model), eval, CUDA, fp16 autocast",
+      "input_px": 224,
+      "resize": "none (tile already 224; card's resize-256+center-crop-224 skipped to keep 112 um FOV); 16x16 patches of 14 px, pos-emb interpolated from 518",
+      "normalisation": "x/255, ImageNet mean [0.485,0.456,0.406] std [0.229,0.224,0.225] (preprocessor_config.json)",
+      "embedding": "CLS token = last_hidden_state[:,0] after final LayerNorm (== pooler_output), 384-d",
+      "batch": 256
+    },
+    "midnight": {
+      "hf_id": "kaiko-ai/midnight",
+      "variant": "Midnight-12k (TCGA only), ViT-g/14 DINOv2, 40 layers, hidden 1536, no registers",
+      "license": "mit",
+      "gated": false,
+      "loader": "transformers AutoModel (Dinov2Model), dtype fp16, sdpa attention",
+      "input_px": 224,
+      "normalisation": "mean=std=(0.5,0.5,0.5) per model card",
+      "embedding": "concat(CLS, mean of 256 patch tokens) of last_hidden_state (final LayerNorm applied), pooled in fp32 -> 3072-d",
+      "batch": 128,
+      "smoke_fp16_vs_fp32_min_cosine": 0.99995
+    },
+    "neurofm": {
+      "hf_id": "MountSinaiCompPath/neuroFM_HE20x",
+      "gated": false,
+      "license": "cc-by-nc-sa-4.0",
+      "arch": "ViT-L/14 DINOv2 recipe (repo vision_transformer.py vit_large: img_size 224, patch 14, init_values 1e-5, ffn swiglufused, block_chunks 4, qkv/proj/ffn bias), ~300M params",
+      "code": "repo's vision_transformer.py, byte-identical copy at neurostage/models/neuroFM_HE20x imported read-only via sys.path; weights pytorch_model.bin via hf_hub_download, 'encoder.' prefix stripped, strict (no missing/unexpected keys)",
+      "deps": "dinov2 @ git+facebookresearch/dinov2@7764ea0f (--no-deps), xformers 0.0.36 (--no-deps; mslk absent so attention uses plain PyTorch path, SwiGLU uses xformers; same as neurostage venv), omegaconf 2.4.0, fvcore 0.1.5.post20221221",
+      "input_px": 224,
+      "normalisation": "x/255, ImageNet mean [0.485,0.456,0.406] std [0.229,0.224,0.225] (model card transform)",
+      "embedding": "model(x) = head(x_norm_clstoken), head = Identity: CLS token after final LayerNorm, 1024-d (model card usage)",
+      "batch": 256,
+      "smoke_test": "64 tiles of S0205c7: shape (64,1024), finite, 64 unique rows, pairwise cos 0.31-0.84; fp16-autocast vs fp32 cos min 0.99995; ~550 tiles/s GPU; peak 2.5/3.7/6.2 GiB at batch 128/256/512"
+    },
+    "dinov2_l": {
+      "hf_id": "facebook/dinov2-large",
+      "license": "apache-2.0",
+      "gated": false,
+      "arch": "ViT-L/14 (Dinov2Model, 24 layers, hidden 1024), natural-image self-supervised (LVD-142M)",
+      "loading": "transformers AutoModel.from_pretrained('facebook/dinov2-large', use_safetensors=True), eval, CUDA, fp16 autocast",
+      "input_px": 224,
+      "normalisation": "x/255 then ImageNet mean [0.485,0.456,0.406] std [0.229,0.224,0.225] (from preprocessor_config.json)",
+      "preprocessor_deviation": "HF BitImageProcessor resize(shortest 256)+center-crop 224 NOT applied: would cut the fixed 112 um FOV to 87.5%; 224 level-0 tile fed directly (16x16 patches)",
+      "embedding": "pooler_output = final LayerNorm'd CLS token = last_hidden_state[:,0]; D=1024 (model card: linear layer on [CLS])",
+      "batch": 256,
+      "smoke_test": "64 tiles: finite, max|v| 6.6, fp16 vs fp32 cos >= 0.998, off-diag cos 0.46-0.98"
+    }
+  },
+  "probe": {
+    "seed": 0,
+    "n_boot": 1000,
+    "ci": [
+      2.5,
+      97.5
+    ],
+    "inner_folds": 3,
+    "inner_cv_classification": "GroupKFold(3) grouped by donor on the training fold",
+    "inner_cv_braak": "KFold(3, shuffle=True, random_state=seed) over donors (one row per donor)",
+    "logreg": {
+      "max_iter": 5000,
+      "solver": "lbfgs (multinomial)",
+      "penalty": "l2"
+    },
+    "C_grid": [
+      9.999999999999999e-06,
+      0.0001,
+      0.001,
+      0.01,
+      0.1,
+      1.0,
+      10.0
+    ],
+    "ridge_alpha_grid": [
+      0.1,
+      1.0,
+      10.0,
+      100.0,
+      1000.0,
+      10000.0,
+      100000.0,
+      1000000.0
+    ],
+    "class_weight_classification": "balanced (region, stain, layer, tile-region; metric is balanced accuracy)",
+    "class_weight_braak": "none",
+    "inner_scoring_classification": "balanced_accuracy",
+    "inner_scoring_braak": "neg MAE of rounded/clipped (ridge) or predicted class (logreg)",
+    "standardise": "StandardScaler inside the Pipeline, fitted on the (inner) training split only",
+    "pooling": "slide feature = mean of the 256 tile embeddings (float16 cast to float32 first)",
+    "layer": {
+      "slides": "aligned DLPFC and MTG slides only (V1-V2 have no layer polygons; HIP-MEC has subfields)",
+      "tile_label": "tiles/<id>_layers.npz layer_label >= 0",
+      "max_tiles_per_slide": 48,
+      "subsample": "rng=default_rng(seed + int(md5(blind_id)[:8],16)), without replacement, same tiles for all encoders"
+    },
+    "tile_region": {
+      "train_tiles_per_slide": 32,
+      "subsample": "as layer, from the 256 slide tiles (training slides only used)",
+      "test": "all 256 tiles of each held-out slide; tile-level balanced accuracy over all test tiles",
+      "slide_aggregation": "mean of tile predict_proba over all 256 tiles -> argmax (same tiles as mean-pooling)",
+      "control": "slide-level probe on the mean of the same 32 subsampled tiles"
+    },
+    "braak": {
+      "stain": "AT",
+      "region_order": [
+        "HIP-MEC",
+        "MTG",
+        "DLPFC",
+        "V1-V2"
+      ],
+      "feature": "concat of the 4 region mean embeddings",
+      "missing_region": "donor skipped",
+      "label": "path_braak_neurofibrillary_tangle_stage (0..6)",
+      "ridge_post": "round then clip to 0..6",
+      "majority": "training-fold mode (ties -> lowest stage)",
+      "median": "training-fold median rounded (extra baseline)",
+      "spearman_headline": "pooled OOF; bootstrap uses nan-aware percentiles, valid resample count reported"
+    },
+    "ranking": {
+      "primary_tasks": [
+        "region4_pooled",
+        "layer",
+        "braak (one entry; ridge-negMAE and logreg-negMAE variants both reported)"
+      ],
+      "saturated_rule": "stain added only if (max - min) over the 5 encoders >= 0.02",
+      "tau": "Kendall tau-b between per-task rankings over all tasks (region4, region3, layer, tile_region_tile, braak ridge, braak logreg), 5 encoders and 5 + 2 baselines",
+      "method": "average rank across primary tasks (1 = best)"
+    },
+    "excluded_encoders": "resnet50_imagenet (only 7 slides embedded)",
+    "n_jobs": 8,
+    "blas_threads": 2
+  }
+}

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Path-ND Copilot</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <h1>Path-ND Copilot</h1>
+  <span class="sub">672 SEA-AD IHC slides · local tools · Claude Agent SDK</span>
+  <span class="grow"></span>
+  <span id="viewing" class="pill" title="Slide currently open in the viewer">no slide open</span>
+  <a id="openExplorer" href="#" target="_blank" class="hlink">Open Explorer ↗</a>
+</header>
+<main>
+  <section id="left">
+    <iframe id="explorer" title="Path-ND Explorer"></iframe>
+    <div id="vnote" hidden></div>
+  </section>
+  <section id="right">
+    <div id="log">
+      <div id="intro">
+        <p>Ask about the cohort, a slide or a region of tissue. The copilot uses local pipeline tools (QC, marker
+          burden, slide views, similarity search, grey matter) and opens what it discusses in the viewer.</p>
+        <p class="small">AT8 and 6E10 burdens are validated against HALO (ρ 0.90 and 0.70). pTDP-43 and Iba1 are
+          unvalidated. No clinical or donor data is available to the copilot.</p>
+        <div id="examples"></div>
+      </div>
+    </div>
+    <form id="form">
+      <textarea id="q" rows="2" placeholder="Ask about a slide, a region or the cohort…  (Enter to send, Shift+Enter for a new line)"></textarea>
+      <div class="row">
+        <span id="foot" class="small"></span>
+        <span class="grow"></span>
+        <button type="button" id="reset" class="ghost" title="Start a new conversation">New chat</button>
+        <button type="submit" id="send">Send</button>
+      </div>
+    </form>
+  </section>
+</main>
+<div id="lightbox" hidden><img alt=""></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

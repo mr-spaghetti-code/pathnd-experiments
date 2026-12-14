@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Path-ND Explorer</title>
+<style>
+  :root { --ink:#1d2733; --mute:#6b7785; --line:#dde3ea; --bg:#f6f8fa; --acc:#1a5fa8; --warn:#e8590c; --bad:#c92a2a; --ok:#2b8a3e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); height:100vh; display:grid; grid-template-rows:auto 1fr; }
+  header { display:flex; align-items:center; gap:18px; padding:8px 16px; background:#14324f; color:#fff; }
+  header h1 { font-size:16px; margin:0; letter-spacing:.02em; }
+  header nav a { color:#cfe0f3; text-decoration:none; margin-right:14px; font-size:13.5px; }
+  header nav a.on { color:#fff; font-weight:600; border-bottom:2px solid #fff; padding-bottom:2px; }
+  header .grow { flex:1; }
+  header input { padding:3px 8px; border-radius:5px; border:0; width:150px; }
+  #app { min-height:0; overflow:hidden; }
+  .page { height:100%; overflow:auto; padding:16px 20px; }
+  .cards { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px 14px; min-width:150px; }
+  .card .n { font-size:22px; font-weight:650; } .card .l { color:var(--mute); font-size:12.5px; }
+  .filters { display:flex; gap:10px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+  select, .filters input { padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; font:inherit; }
+  table.grid { border-collapse:collapse; width:100%; background:#fff; border:1px solid var(--line); font-size:13px; }
+  table.grid th { position:sticky; top:0; background:#eef2f6; text-align:left; padding:6px 8px; cursor:pointer; white-space:nowrap; border-bottom:1px solid var(--line); }
+  table.grid td { padding:4px 8px; border-bottom:1px solid #f0f2f5; white-space:nowrap; }
+  table.grid tr:hover td { background:#f3f8fd; cursor:pointer; }
+  .chip { display:inline-block; padding:0 7px; border-radius:9px; font-size:11.5px; margin-right:3px; }
+  .chip.bad { background:#ffe3e3; color:var(--bad); } .chip.warn { background:#fff0e0; color:var(--warn); } .chip.ok { background:#e6f6ea; color:var(--ok); }
+  .bar { display:inline-block; height:9px; background:#d9480f; border-radius:2px; vertical-align:middle; }
+  .thumbcell img { height:34px; border-radius:3px; }
+  /* slide page */
+  .slide { display:grid; grid-template-columns:1fr 360px; height:100%; }
+  #viewer { position:relative; background:#ececec; overflow:hidden; cursor:grab; }
+  #viewer.searching { cursor:crosshair; }
+  canvas { position:absolute; inset:0; }
+  #scale { position:absolute; left:10px; bottom:10px; background:rgba(255,255,255,.88); padding:2px 8px; border-radius:4px; font-size:12px; }
+  #toolbar { position:absolute; left:10px; top:10px; display:flex; flex-wrap:wrap; gap:4px; max-width:calc(100% - 20px); }
+  #toolbar button, .btn { border:1px solid var(--line); background:rgba(255,255,255,.95); border-radius:6px; padding:3px 9px; cursor:pointer; font:inherit; font-size:12.5px; }
+  #toolbar button.on { background:#14324f; color:#fff; border-color:#14324f; }
+  #side { overflow:auto; background:#fff; border-left:1px solid var(--line); padding:12px 14px; }
+  h2 { font-size:15px; margin:2px 0 8px; } h3 { font-size:12px; margin:14px 0 6px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; font-size:13px; }
+  .kv span:nth-child(odd) { color:var(--mute); }
+  .hits { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
+  .hits div { font-size:11px; color:var(--mute); text-align:center; cursor:pointer; }
+  .hits img { width:100%; border-radius:4px; border:2px solid transparent; }
+  .hits div:hover img { border-color:var(--acc); }
+  .roi { display:flex; justify-content:space-between; font-size:13px; padding:3px 0; cursor:pointer; }
+  .roi:hover { color:var(--acc); }
+  textarea { width:100%; min-height:50px; border:1px solid var(--line); border-radius:6px; padding:6px; font:inherit; }
+  .opts label { display:inline-flex; gap:3px; margin:2px 10px 2px 0; font-size:13px; }
+  button.primary { background:var(--acc); color:#fff; border:0; border-radius:6px; padding:7px 12px; font:inherit; font-weight:600; cursor:pointer; width:100%; margin-top:6px; }
+  .note { background:#f3f6f9; border-radius:6px; padding:7px 10px; font-size:12.5px; color:#3d4a57; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin:0 4px 0 10px; vertical-align:-1px; }
+  .md { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 18px; max-width:1100px; }
+  .md table { border-collapse:collapse; margin:8px 0; font-size:13px; } .md td, .md th { border:1px solid var(--line); padding:3px 8px; }
+  .md img { max-width:100%; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Path-ND Explorer</h1>
+  <nav id="nav">
+    <a href="#/report/about">About</a><a href="#/cohort">Cohort &amp; QC</a><a href="#/report/intake">Intake</a><a href="#/report/calibration">QC calibration</a><a href="#/report/normalisation">Stain normalisation</a>
+    <a href="#/report/validation">Validation vs HALO</a><a href="#/report/retrieval">Search benchmark</a>
+    <a href="http://127.0.0.1:8780" target="_blank">Expert review (NeuroStage) ↗</a>
+  </nav>
+  <span class="grow"></span>
+  <label style="font-size:12.5px">Reviewer <input id="reviewer" placeholder="your name"></label>
+</header>
+<div id="app"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const REG = {"HIP-MEC":"Hippocampus/EC", "MTG":"Mid. temporal", "DLPFC":"Prefrontal", "V1-V2":"Visual"};
+const STAIN = {AT:"AT8 tau + pTDP-43", I6:"6E10 amyloid + Iba1"};
+const MPP = 0.5016;
+let COH = null, reviewer = localStorage.getItem("px_reviewer") || "";
+$("#reviewer").value = reviewer; $("#reviewer").onchange = e => { reviewer = e.target.value.trim(); localStorage.setItem("px_reviewer", reviewer); };
+
+async function cohortData() { if (!COH) COH = await (await fetch("/api/cohort")).json(); return COH; }
+window.addEventListener("hashchange", route);
+function route() {
+  const h = location.hash || "#/cohort", parts = h.slice(2).split("/");
+  document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", h.startsWith(a.getAttribute("href"))));
+  if (window.parent !== window) window.parent.postMessage({type: "explorer-route", bid: parts[0] === "slide" ? parts[1] : null}, "*");   // embedded in the Copilot
+  if (parts[0] === "slide") return slidePage(parts[1], parts[2] || "", parts[3] || "");
+  if (parts[0] === "report") return reportPage(parts[1]);
+  return cohortPage();
+}
+
+// ---------------- cohort page ----------------
+let sortKey = "bid", sortDir = 1;
+async function cohortPage() {
+  const c = await cohortData(), S = c.slides;
+  const nflag = S.filter(s => s.flags.length).length;
+  $("#app").innerHTML = `<div class="page">
+   <div class="cards">
+     <div class="card"><div class="n">${S.length}</div><div class="l">slides scanned · ${new Set(S.map(s => s.donor_hash)).size} donors</div></div>
+     <div class="card"><div class="n">${(S.reduce((a, s) => a + s.tissue_mm2, 0) / 100).toFixed(0)} cm²</div><div class="l">tissue analysed</div></div>
+     <div class="card"><div class="n">${nflag}</div><div class="l">slides with a QC flag (proposed thresholds)</div></div>
+     <div class="card"><div class="n">${c.roi_n || 0}</div><div class="l">ROIs proposed for spatial omics</div></div>
+     <div class="card"><div class="n">${esc(c.version || "")}</div><div class="l">pipeline version</div></div>
+   </div>
+   <div class="filters">
+     <select id="fStain"><option value="">all stains</option><option value="AT">AT8 tau + pTDP-43</option><option value="I6">6E10 amyloid + Iba1</option></select>
+     <select id="fReg"><option value="">all regions</option>${Object.entries(REG).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+     <select id="fFlag"><option value="">any QC</option><option value="flag">flagged only</option><option value="clean">clean only</option></select>
+     <span class="legend"><i style="background:#ffe3e3"></i>fails a proposed threshold<i style="background:#fff0e0"></i>cohort outlier (&gt;3 MAD)</span>
+   </div>
+   <table class="grid"><thead><tr>
+     <th></th>${[["bid","Slide"],["region","Region"],["stain","Stain"],["tissue_mm2","Tissue mm²"],["focus_median","Focus"],["fold_frac","Folds %"],["hole_frac","Tears %"],["pen_mm2","Pen mm²"],["m1","Marker 1 %"],["m2","Marker 2 %"],["flags","QC flags"],["verdicts","Sign-offs"]]
+       .map(([k, l]) => `<th data-k="${k}">${l}${sortKey === k ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}
+   </tr></thead><tbody id="rows"></tbody></table></div>`;
+  const draw = () => {
+    const st = $("#fStain").value, rg = $("#fReg").value, fl = $("#fFlag").value;
+    let R = S.filter(s => (!st || s.stain === st) && (!rg || s.region === rg) && (!fl || (fl === "flag" ? s.flags.length : !s.flags.length)));
+    const val = s => sortKey === "flags" ? s.flags.length : sortKey === "verdicts" ? (s.verdicts || 0) : s[sortKey];
+    R.sort((a, b) => (val(a) > val(b) ? 1 : val(a) < val(b) ? -1 : 0) * sortDir);
+    const mx1 = Math.max(...S.map(s => s.m1 || 0)), mx2 = Math.max(...S.map(s => s.m2 || 0));
+    $("#rows").innerHTML = R.map(s => `<tr data-b="${s.bid}"><td class="thumbcell"><img loading="lazy" src="/thumb/${s.bid}.jpg" onerror="this.remove()"></td><td>${s.bid}</td><td>${REG[s.region]}</td><td>${s.stain}</td>
+      <td>${s.tissue_mm2.toFixed(0)}</td><td>${s.focus_median?.toFixed(0) ?? "–"}</td><td>${(s.fold_frac * 100).toFixed(1)}</td><td>${(s.hole_frac * 100).toFixed(1)}</td><td>${s.pen_mm2.toFixed(1)}</td>
+      <td><span class="bar" style="width:${60 * (s.m1 || 0) / mx1}px"></span> ${(100 * (s.m1 || 0)).toFixed(2)}</td>
+      <td><span class="bar" style="background:#1c7ed6;width:${60 * (s.m2 || 0) / mx2}px"></span> ${(100 * (s.m2 || 0)).toFixed(2)}</td>
+      <td>${s.flags.map(f => `<span class="chip ${f.level}">${esc(f.name)}</span>`).join("") || '<span class="chip ok">clean</span>'}</td>
+      <td>${s.verdicts ? s.verdicts : ""}</td></tr>`).join("");
+    document.querySelectorAll("#rows tr").forEach(t => t.onclick = () => location.hash = `#/slide/${t.dataset.b}`);
+  };
+  ["#fStain", "#fReg", "#fFlag"].forEach(id => $(id).onchange = draw);
+  document.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => { sortDir = sortKey === th.dataset.k ? -sortDir : 1; sortKey = th.dataset.k; cohortPage(); });
+  draw();
+}
+
+// ---------------- reports ----------------
+function md(t) {   // tiny markdown renderer: headings, tables, lists, images, bold, code, paragraphs
+  const lines = t.split("\n"), out = []; let i = 0;
+  const inl = s => esc(s).replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img alt="$1" src="$2">').replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/_([^_]+)_/g, "<i>$1</i>");
+  while (i < lines.length) {
+    const l = lines[i];
+    if (l.startsWith("```")) { const code = []; i++; while (i < lines.length && !lines[i].startsWith("```")) code.push(esc(lines[i++])); i++;
+      out.push(`<pre style="background:#f3f6f9;padding:8px 10px;border-radius:6px;overflow:auto">${code.join("\n")}</pre>`); }
+    else if (/^#{1,4} /.test(l)) { const n = l.match(/^#+/)[0].length; out.push(`<h${n + 1}>${inl(l.slice(n + 1))}</h${n + 1}>`); i++; }
+    else if (l.startsWith("|")) { const rows = []; while (i < lines.length && lines[i].startsWith("|")) { if (!/^\|[\s:|-]+\|$/.test(lines[i])) rows.push(lines[i]); i++; }
+      out.push("<table>" + rows.map((r, j) => "<tr>" + r.slice(1, -1).split("|").map(c => j ? `<td>${inl(c.trim())}</td>` : `<th>${inl(c.trim())}</th>`).join("") + "</tr>").join("") + "</table>"); }
+    else if (/^[-*] /.test(l)) { const it = []; while (i < lines.length && /^[-*] /.test(lines[i])) it.push(`<li>${inl(lines[i++].slice(2))}</li>`); out.push(`<ul>${it.join("")}</ul>`); }
+    else if (l.trim()) { out.push(`<p>${inl(l)}</p>`); i++; } else i++;
+  }
+  return out.join("");
+}
+async function reportPage(name) {
+  const t = await (await fetch(`/report/${name}`)).text();
+  $("#app").innerHTML = `<div class="page"><div class="md">${md(t)}</div></div>`;
+}
+
+// ---------------- slide page ----------------
+let V = null;
+const OVL = [["tissue", "Glass (excluded)"], ["fold", "Folds"], ["holes", "Tears/holes"], ["pen", "Pen ink"], ["focus", "Focus samples"], ["marker1", "Marker 1"], ["marker2", "Marker 2"], ["roi", "ROIs"]];
+async function slidePage(bid, preset = "", presetSearch = "") {
+  const d = await (await fetch(`/api/slide/${bid}`)).json(), c = await cohortData();
+  const row = d.row || {}, q = d.qc, mk = (c.marker_family || {})[q.stain] || [];
+  const names = {marker1: c.marker_names?.[q.stain]?.[0] || "Marker 1", marker2: c.marker_names?.[q.stain]?.[1] || "Marker 2"};
+  $("#app").innerHTML = `<div class="slide"><div id="viewer"><canvas id="cv"></canvas>
+     <div id="toolbar">${OVL.map(([k, l]) => `<button data-o="${k}">${esc(names[k] || l)}</button>`).join("")}
+       <button id="bSearch" title="Click on tissue to find similar tissue in other donors">🔍 Find similar</button><button id="bFit">Fit</button></div>
+     <div id="scale"></div></div>
+   <div id="side">
+     <div style="display:flex;justify-content:space-between;align-items:center"><h2>${bid}</h2><a href="#/cohort" style="font-size:12.5px">← cohort</a></div>
+     <div class="kv"><span>Region</span><span>${REG[row.region] || ""}</span><span>Stain</span><span>${STAIN[q.stain]}</span>
+       <span>Scan</span><span>${q.objective}× · ${q.mpp.toFixed(3)} µm/px · ${(q.width * q.mpp / 1000).toFixed(1)} × ${(q.height * q.mpp / 1000).toFixed(1)} mm</span>
+       <span>Tissue</span><span>${q.tissue_mm2} mm²</span>
+       <span>Focus</span><span>median ${q.focus_median} · p10 ${q.focus_p10} (n=${q.focus_n})</span>
+       <span>Folds</span><span>${(100 * q.fold_frac).toFixed(1)}% of tissue</span><span>Tears</span><span>${(100 * q.hole_frac).toFixed(1)}%</span><span>Pen</span><span>${q.pen_mm2} mm²</span>
+       ${mk.slice(0, 2).map((m, j) => `<span>${esc(names["marker" + (j + 1)])}</span><span>${(100 * q.family_frac[m]).toFixed(2)}% of tissue positive${j === 1 ? ' <em style="color:#b26b00">(unvalidated, ρ&lt;0.45 vs HALO)</em>' : ""}</span>`).join("")}
+     </div>
+     <div style="margin-top:6px">${(row.flags || []).map(f => `<span class="chip ${f.level}" title="${esc(f.why)}">${esc(f.name)}</span>`).join("") || '<span class="chip ok">no QC flags</span>'}</div>
+     <div id="searchBox"></div>
+     <h3>Proposed ROIs for spatial omics</h3><div id="rois">${(row.rois || []).map((r, i) => `<div class="roi" data-i="${i}"><span>ROI ${i + 1} · ${r.size_mm}×${r.size_mm} mm</span><span>score ${r.score.toFixed(2)} · ${esc(r.why)}</span></div>`).join("") || '<div class="note">none</div>'}</div>
+     <h3>QC sign-off (for calibration)</h3>
+     <div class="opts">${["pass", "borderline", "fail"].map(v => `<label><input type="radio" name="verdict" value="${v}">${v}</label>`).join("")}</div>
+     <div class="opts">${["fold", "tear", "pen", "blur", "bubble", "weak stain", "uneven stain", "debris", "other"].map(v => `<label><input type="checkbox" name="art" value="${v}">${v}</label>`).join("")}</div>
+     <textarea id="vnotes" placeholder="Notes (optional)"></textarea>
+     <button class="primary" id="saveV">Save sign-off</button>
+     <div id="vlist" style="font-size:12.5px;margin-top:6px">${d.verdicts.map(v => `✓ ${esc(v.reviewer)}: <b>${v.verdict}</b> ${esc((v.artifacts || []).join(", "))}`).join("<br>")}</div>
+     <h3>Provenance</h3><div class="note">${esc(q.version)} · tissue = glass − ${q.params.tissue_delta} grey levels · fold = ${q.params.fold_gap} below p5 · pen saturation &gt; ${q.params.pen_sat} · marker = OD &gt; ${q.params.strong_od} · ${q.params.grid_um} µm grid · ${q.seconds}s</div>
+   </div></div>`;
+  V = makeViewer($("#viewer"), $("#cv"), bid, d, row);
+  document.querySelectorAll("#toolbar [data-o]").forEach(b => b.onclick = () => { V.toggle(b.dataset.o); b.classList.toggle("on"); });
+  preset.split(",").filter(Boolean).forEach(k => document.querySelector(`[data-o="${k}"]`)?.click());   // e.g. #/slide/<id>/marker1,roi
+  $("#bFit").onclick = () => V.fit();
+  $("#bSearch").onclick = () => { V.searching = !V.searching; $("#bSearch").classList.toggle("on"); $("#viewer").classList.toggle("searching"); if (!d.search) $("#searchBox").innerHTML = '<div class="note">Search index not built yet.</div>'; };
+  document.querySelectorAll(".roi").forEach(r => r.onclick = () => { const R = row.rois[+r.dataset.i]; V.goTo(R.box); if (!V.on.has("roi")) document.querySelector('[data-o="roi"]').click(); });
+  $("#saveV").onclick = async () => {
+    const v = document.querySelector('input[name=verdict]:checked')?.value;
+    if (!reviewer) return alert("Put your name in the Reviewer box (top right) first.");
+    if (!v) return alert("Pick pass, borderline or fail.");
+    const r = await fetch("/api/verdict", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({reviewer, bid, verdict: v,
+      artifacts: [...document.querySelectorAll("input[name=art]:checked")].map(x => x.value), notes: $("#vnotes").value})});
+    if (r.ok) { const j = await r.json(); $("#vlist").innerHTML += `<br>✓ ${esc(j.reviewer)}: <b>${j.verdict}</b> ${esc(j.artifacts.join(", "))}`; COH = null; }
+  };
+  if (presetSearch) setTimeout(() => { const [fx, fy] = presetSearch.split(","); V.searching = true; $("#bSearch").classList.add("on"); V.mark = {fx: +fx, fy: +fy}; V.onSearch(fx, fy); }, 300);
+  V.onSearch = async (fx, fy) => {
+    $("#searchBox").innerHTML = `<h3>Similar tissue</h3><div class="note">searching…</div>`;
+    const r = await fetch(`/api/search?bid=${bid}&fx=${fx}&fy=${fy}&k=24`); const j = await r.json();
+    if (!r.ok) { $("#searchBox").innerHTML = `<div class="note">${esc(j.error)}</div>`; return; }
+    V.mark = j.query_row && j.query_row.fx !== undefined ? j.query_row : null; V.draw();
+    $("#searchBox").innerHTML = `<h3>Similar tissue in other donors (${j.hits.length})</h3>
+      <div class="note" style="margin-bottom:6px">${esc(j.encoder)} embeddings · nearest sampled tile${j.snap_um != null ? ` (${Math.round(j.snap_um)} µm from your click)` : ""}; searched over 256 sampled tiles per slide, other donors only.</div>
+      <div class="hits">${j.hits.map(h => `<div data-b="${h.bid}" data-fx="${h.fx}" data-fy="${h.fy}"><img loading="lazy" src="/tile/${h.bid}/${h.x}/${h.y}.jpg">${REG[h.region] || h.region}${h.layer ? " · " + esc(h.layer) : ""}<br>${h.score.toFixed(3)}</div>`).join("")}</div>`;
+    document.body.dataset.ready = "1";
+    document.querySelectorAll(".hits div").forEach(h => h.onclick = () => { location.hash = `#/slide/${h.dataset.b}`; sessionStorage.setItem("goto", JSON.stringify([+h.dataset.fx, +h.dataset.fy])); });
+  };
+}
+
+function makeViewer(vw, cv, bid, d, row) {
+  const ctx = cv.getContext("2d"), self = {on: new Set(), searching: false, mark: null, bid, ready: false};
+  let info, view, cache = new Map(), ovl = {}, drag = null, pending = false;
+  let touched = false;
+  const resize = () => { cv.width = vw.clientWidth * devicePixelRatio; cv.height = vw.clientHeight * devicePixelRatio; if (info && !touched) self.fit(); else draw(); };
+  new ResizeObserver(resize).observe(vw);
+  fetch(`/dz/${bid}.json`).then(r => r.json()).then(j => { info = j; self.fit();
+    const g = sessionStorage.getItem("goto"); if (g) { sessionStorage.removeItem("goto"); const [fx, fy] = JSON.parse(g); self.goTo([fx - .01, fy - .01, fx + .01, fy + .01]); }
+    self.ready = true; window.__applyView?.(); });
+  self.fit = () => { if (!info) return; view = {cx: info.width / 2, cy: info.height / 2, z: Math.min(cv.width / info.width, cv.height / info.height) * .95}; draw(); };
+  self.goTo = b => { touched = true; view.cx = (b[0] + b[2]) / 2 * info.width; view.cy = (b[1] + b[3]) / 2 * info.height;
+    view.z = Math.min(cv.width / ((b[2] - b[0]) * info.width), cv.height / ((b[3] - b[1]) * info.height)) * .8; draw(); };
+  self.toggle = k => { self.on.has(k) ? self.on.delete(k) : self.on.add(k);
+    if (!["focus", "roi"].includes(k) && !ovl[k]) { ovl[k] = new Image(); ovl[k].onload = sched; ovl[k].src = `/overlay/${bid}/${k}.png`; } draw(); };
+  const tile = (l, c, r) => { const k = `${l}/${c}_${r}`; let t = cache.get(k);
+    if (!t) { t = new Image(); t.onload = () => { t.ok = 1; sched(); }; t.src = `/dz/${bid}/${k}.jpg`; cache.set(k, t); if (cache.size > 1500) cache.delete(cache.keys().next().value); } return t; };
+  const level = lvl => { const mL = info.levels - 1, f = 2 ** (mL - lvl), T = info.tile, W = cv.width, H = cv.height;
+    const x0 = view.cx - W / 2 / view.z, y0 = view.cy - H / 2 / view.z, lw = Math.ceil(info.width / f), lh = Math.ceil(info.height / f);
+    for (let r = Math.max(0, Math.floor(y0 / f / T)); r <= Math.min(Math.ceil(lh / T) - 1, Math.floor((y0 + H / view.z) / f / T)); r++)
+      for (let c = Math.max(0, Math.floor(x0 / f / T)); c <= Math.min(Math.ceil(lw / T) - 1, Math.floor((x0 + W / view.z) / f / T)); c++) {
+        const t = tile(lvl, c, r); if (!t.ok) continue;
+        const px = c * T - (c ? 1 : 0), py = r * T - (r ? 1 : 0), s = f * view.z;
+        ctx.drawImage(t, (px * f - x0) * view.z, (py * f - y0) * view.z, t.naturalWidth * s + .5, t.naturalHeight * s + .5); } };
+  const scr = (fx, fy) => [(fx * info.width - view.cx) * view.z + cv.width / 2, (fy * info.height - view.cy) * view.z + cv.height / 2];
+  function draw() {
+    ctx.fillStyle = "#ececec"; ctx.fillRect(0, 0, cv.width, cv.height); if (!info || !view) return;
+    const mL = info.levels - 1, want = Math.max(0, Math.min(mL, mL + Math.ceil(Math.log2(view.z * 1.0001))));
+    const base = Math.max(0, mL - Math.ceil(Math.log2(Math.max(info.width, info.height) / 1024)));
+    if (want > base) level(base); if (want - 2 > base) level(want - 2); level(want);
+    const [ox, oy] = scr(0, 0), [ox1, oy1] = scr(1, 1);
+    ctx.imageSmoothingEnabled = false;
+    for (const k of self.on) if (ovl[k]?.complete && ovl[k].naturalWidth) { ctx.globalAlpha = .75; ctx.drawImage(ovl[k], ox, oy, ox1 - ox, oy1 - oy); ctx.globalAlpha = 1; }
+    ctx.imageSmoothingEnabled = true;
+    if (self.on.has("focus")) { const fv = d.focus.map(f => f[2]).sort((a, b) => a - b), lo = fv[Math.floor(fv.length * .1)] || 0;
+      d.focus.forEach(([fx, fy, v]) => { const [x, y] = scr(fx, fy); ctx.beginPath(); ctx.arc(x, y, 5 * devicePixelRatio, 0, 7);
+        ctx.fillStyle = v <= lo ? "#e03131" : "#37b24d"; ctx.fill(); }); }
+    if (self.on.has("roi")) (row.rois || []).forEach((R, i) => { const [a, b] = scr(R.box[0], R.box[1]), [c, e] = scr(R.box[2], R.box[3]);
+      ctx.strokeStyle = "#f59f00"; ctx.lineWidth = 3 * devicePixelRatio; ctx.strokeRect(a, b, c - a, e - b);
+      ctx.fillStyle = "#f59f00"; ctx.font = `bold ${14 * devicePixelRatio}px system-ui`; ctx.fillText(`ROI ${i + 1}`, a + 4, b - 6); });
+    if (self.mark) { const [x, y] = scr(self.mark.fx, self.mark.fy); ctx.strokeStyle = "#1a5fa8"; ctx.lineWidth = 3 * devicePixelRatio;
+      ctx.beginPath(); ctx.arc(x, y, 12 * devicePixelRatio, 0, 7); ctx.stroke(); }
+    $("#scale").textContent = `${(MPP / view.z * devicePixelRatio).toFixed(2)} µm per screen px · ${(cv.width / view.z * MPP / 1000).toFixed(1)} mm across`;
+  }
+  const sched = () => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; draw(); }); } };
+  self.draw = draw;
+  vw.addEventListener("wheel", e => { if (!view) return; e.preventDefault(); const r = devicePixelRatio, k = Math.exp(-e.deltaY * .0015);
+    const mx = e.offsetX * r, my = e.offsetY * r, wx = (mx - cv.width / 2) / view.z + view.cx, wy = (my - cv.height / 2) / view.z + view.cy;
+    touched = true; view.z = Math.min(4, Math.max(.002, view.z * k)); view.cx = wx - (mx - cv.width / 2) / view.z; view.cy = wy - (my - cv.height / 2) / view.z; draw(); }, {passive: false});
+  vw.addEventListener("mousedown", e => { if (e.target !== cv) return; drag = {x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: 0, ox: e.offsetX, oy: e.offsetY}; });
+  window.addEventListener("mousemove", e => { if (!drag) return; drag.moved += Math.abs(e.movementX) + Math.abs(e.movementY);
+    view.cx = drag.cx - (e.clientX - drag.x) * devicePixelRatio / view.z; view.cy = drag.cy - (e.clientY - drag.y) * devicePixelRatio / view.z; sched(); });
+  window.addEventListener("mouseup", () => { const d0 = drag; drag = null;
+    if (d0 && d0.moved < 4 && self.searching && self.onSearch) { const r = devicePixelRatio;
+      const fx = ((d0.ox * r - cv.width / 2) / view.z + view.cx) / info.width, fy = ((d0.oy * r - cv.height / 2) / view.z + view.cy) / info.height;
+      self.mark = {fx, fy}; draw(); self.onSearch(fx.toFixed(5), fy.toFixed(5)); } });
+  return self;
+}
+// ---------------- embedding: a parent page (Path-ND Copilot) can drive the viewer ----------------
+// postMessage({type: "view", bid, box: [x0, y0, x1, y1] fractions or null, overlay}) from a loopback origin.
+const OVL_ALIAS = {tissue: "tissue", fold: "fold", holes: "holes", pen: "pen", focus: "focus", m1: "marker1", m2: "marker2",
+  marker1: "marker1", marker2: "marker2", rois: "roi", roi: "roi"};
+let pendingView = null;
+window.__applyView = () => {
+  const p = pendingView; if (!p || !V || V.bid !== p.bid || !V.ready) return;
+  pendingView = null;
+  const want = OVL_ALIAS[p.overlay];
+  if (want || !p.overlay || p.overlay === "none")   // unknown overlays (e.g. "gm") leave the current ones alone
+    document.querySelectorAll("#toolbar [data-o]").forEach(b => { if ((b.dataset.o === want) !== V.on.has(b.dataset.o)) b.click(); });
+  if (p.box && p.box.length === 4 && p.box.every(Number.isFinite)) V.goTo(p.box); else V.fit();
+};
+window.addEventListener("message", e => {
+  if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(e.origin)) return;
+  const m = e.data || {}; if (m.type !== "view" || !/^S[0-9a-f]{6}$/.test(m.bid || "")) return;
+  pendingView = {bid: m.bid, box: Array.isArray(m.box) ? m.box.map(Number) : null, overlay: m.overlay};
+  if (V && V.bid === m.bid && location.hash.split("/")[1] === "slide" && location.hash.split("/")[2] === m.bid) window.__applyView();
+  else location.hash = `#/slide/${m.bid}`;
+});
+route();
+</script>
+</body>
+</html>

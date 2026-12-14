@@ -1,0 +1,10 @@
+{
+ "_note": "Colour families for strongly stained pixels (OD norm > strong_od). Directions are unit OD vectors (R, G, B) taken from k-means on strongly stained pixels from 40 slides per stain (stain_calib.py, run 2026-12-06, see out/stain_clusters.json). Which family tracks which marker is decided by correlation with HALO (cohort.py), not by eye.",
+ "families": {
+  "dark_blue": [0.78, 0.56, 0.29],
+  "light_blue": [0.67, 0.61, 0.42],
+  "neutral": [0.57, 0.58, 0.58],
+  "brown": [0.46, 0.56, 0.69]
+ },
+ "strong_od": 0.8
+}

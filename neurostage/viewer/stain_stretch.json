@@ -1,0 +1,30 @@
+{
+ "AT": {
+  "lo": [
+   134.8,
+   153.2,
+   185.2
+  ],
+  "hi": [
+   244.0,
+   244.0,
+   243.5
+  ],
+  "n_slides": 20,
+  "source": "lo = 25th percentile, hi = median, of per-slide stretch points over the 20 pilot slides of this stain"
+ },
+ "I6": {
+  "lo": [
+   105.2,
+   104.0,
+   118.0
+  ],
+  "hi": [
+   244.0,
+   244.0,
+   244.0
+  ],
+  "n_slides": 20,
+  "source": "lo = 25th percentile, hi = median, of per-slide stretch points over the 20 pilot slides of this stain"
+ }
+}
